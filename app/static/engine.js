@@ -353,7 +353,8 @@ Engine.prototype.generate = function (M, sel, opts) {
   const whereOf = spec => this.sdtmRows[spec].filter(r => r.comparator === 'EQ' && r.assigned_value && (r.mandatory_variable === 'Y' || !opts.mandatoryOnly))
     .map(r => `${r.sdtm_variable} EQ "${r.assigned_value}"`).join(' AND ');
   const demand = new Map();
-  const want = (cl, values, by, full, specFull) => { if (!demand.has(cl)) demand.set(cl, { terms: [], full: false, unconstrained: [], by: [] });
+  const want = (cl, values, by, full, specFull, deferred) => { if (!demand.has(cl)) demand.set(cl, { terms: [], full: false, unconstrained: [], deferred: [], by: [] });
+    if (deferred) demand.get(cl).deferred.push(by);
     const d = demand.get(cl); d.full = d.full || !!specFull; values.forEach(v => { if (v && !d.terms.includes(v)) d.terms.push(v); });
     if (full) d.unconstrained.push(by); d.by.push(by); return d; };
   const datasets = [], variables = [], valueLevel = [];
@@ -363,7 +364,8 @@ Engine.prototype.generate = function (M, sel, opts) {
     datasets.push({ internalId: null, dataset: dom, label: md.label, class: md.class, structure: md.structure, keyVariables: md.keys, repeating: md.repeating,
       referenceData: md.ref, customAttribute: prov({ sourceSpecId: D.std.specId, sourceInternalId: md.id, specializations: domSpecs }) });
     const rowsByVar = new Map();
-    domSpecs.forEach(s => this.sdtmRows[s].forEach(r => { if (r.mandatory_variable === 'Y' || !opts.mandatoryOnly) {
+    // mandatory filter only for specializations that drive value level (where clause); events/interventions specs (CMFREE, AE, MH, EC) contribute all variables
+    domSpecs.forEach(s => this.sdtmRows[s].forEach(r => { if (r.mandatory_variable === 'Y' || !opts.mandatoryOnly || !whereOf(s)) {
       if (!rowsByVar.has(r.sdtm_variable)) rowsByVar.set(r.sdtm_variable, []); rowsByVar.get(r.sdtm_variable).push([s, r]); } }));
     const mvars = this.mVar[dom] || {};
     const shell = Object.values(mvars).filter(v => v.core === 'Required' || v.core === 'Expected').map(v => v.variable);
@@ -377,21 +379,22 @@ Engine.prototype.generate = function (M, sel, opts) {
         customAttribute: prov({ sourceSpecId: D.std.specId, sourceInternalId: mv.internalId, inclusion: shell.includes(vn) ? 'domain shell (' + mv.core + ')' : 'specialization',
           specializations: [...new Set(rs.map(x => x[0]))].sort() }) };
       const groups = new Map();
-      rs.forEach(([s, r]) => { if (!r.codelist_submission_value) return; if (!groups.has(r.codelist_submission_value)) groups.set(r.codelist_submission_value, [[], false]);
+      const optOpen = (s, r, cl) => r.mandatory_variable === 'N' && !whereOf(s) && (D.codelists[cl] || {}).ext === 'Yes';   // treat like --METHOD (deferred)
+      rs.forEach(([s, r]) => { if (!r.codelist_submission_value) return; if (!groups.has(r.codelist_submission_value)) groups.set(r.codelist_submission_value, [[], false, false]);
         const g = groups.get(r.codelist_submission_value);
-        if (r.assigned_value) g[0].push(r.assigned_value); else if (r.value_list) g[0].push(...r.value_list.split(';')); else g[1] = true; });
-      if (!groups.size && mv.codelist) groups.set(mv.codelist, [[], true]);
+        if (r.assigned_value) g[0].push(r.assigned_value); else if (r.value_list) g[0].push(...r.value_list.split(';')); else if (optOpen(s, r, r.codelist_submission_value)) g[2] = true; else g[1] = true; });
+      if (!groups.size && mv.codelist) { const oo = rs.length > 0 && rs.every(([s, r]) => optOpen(s, r, mv.codelist)); groups.set(mv.codelist, [[], !oo, oo]); }
       const sfx = vn.startsWith(dom) ? vn.slice(dom.length) : vn;
       // a codelist only some specializations attach (e.g. NORMABNM for EGINTP on EGORRES) and the standard doesn't assign to the
       // variable belongs at value level only - when VLM is on and every such row is a VLM target with a where clause
       const vlmOnly = !!(opts.vlm && groups.size && !groups.has(mv.codelist) && (groups.size > 1 || rs.some(([, r]) => !r.codelist_submission_value)) &&
         rs.filter(([, r]) => r.codelist_submission_value).every(([s_, r]) => r.vlm_target === 'Y' && whereOf(s_)));
       for (const [cl, g] of (vlmOnly ? [] : groups)) {
-        let vals = g[0], unconstrained = g[1];
-        if ((dom === 'EC' || dom === 'EX') && usdmAssigned[sfx]) { vals = [...usdmAssigned[sfx]].sort(); unconstrained = false; }
+        let vals = g[0], unconstrained = g[1], deferred = g[2];
+        if ((dom === 'EC' || dom === 'EX') && usdmAssigned[sfx]) { vals = [...usdmAssigned[sfx]].sort(); unconstrained = false; deferred = false; }
         if (TDM.includes(dom)) { vals = [...new Set(td[dom].map(r => r[vn]).filter(x => x !== '' && x != null).map(String))].sort(); unconstrained = !vals.length; }
         if (DICTIONARIES.has(cl) || (mv.codelist === cl && !D.codelists[cl] && !hdrCl.has(cl))) { rep('external_dictionaries', { variable: dom + '.' + vn, dictionary: cl }); continue; }
-        want(cl, vals, dom + '.' + vn, unconstrained, unconstrained && rs.length > 0 && !TDM.includes(dom));
+        want(cl, vals, dom + '.' + vn, unconstrained || deferred, unconstrained && rs.length > 0 && !TDM.includes(dom), deferred && !vals.length);
       }
       v.codelist = vlmOnly ? null : groups.size ? (groups.has(mv.codelist) ? mv.codelist : (groups.size === 1 ? [...groups.keys()][0] : null)) : null;
       if (vlmOnly) v.customAttribute.note = 'codelist ' + [...groups.keys()].join(', ') + ' applies to specific tests only - carried at value level';
@@ -420,18 +423,18 @@ Engine.prototype.generate = function (M, sel, opts) {
     const allTerms = (D.terms[parent] || []).map(t => E.termBy[parent + '|' + t[1]]);
     if (d.terms.length && !d.full) {
       rule = 'assigned/value list';
-      if (d.unconstrained.length && cl === parent) rep('codelist_unconstrained_usage_limited_to_resolved_terms', { codelist: cl, terms: d.terms.length, masterTerms: mc.n, unconstrainedVariables: d.unconstrained });
+      if (d.unconstrained.length && cl === parent) rep('codelist_unconstrained_usage_limited_to_resolved_terms', { codelist: cl, terms: d.terms.length, masterTerms: mc.n, unconstrainedVariables: d.unconstrained, toBePopulated: d.deferred });
       d.terms.forEach(val => { const t = E.termBy[parent + '|' + val];
         if (t) chosen.push([t, false]);
         else if (mc.ext === 'Yes') { chosen.push([{ internalId: null, term: val, decodedValue: val, nciCode: null }, true]); rep('sponsor_extended_terms', { codelist: cl, term: val }); }
         else rep('term_not_in_nonextensible_codelist', { codelist: cl, term: val }); });
-    } else if (d.full || mc.ext === 'No' || !d.unconstrained.every(u => shellRole(u) === 'Record Qualifier')) {
+    } else if (d.full || mc.ext === 'No' || !d.unconstrained.every(u => d.deferred.includes(u) || shellRole(u) === 'Record Qualifier')) {
       rule = 'full codelist'; chosen = allTerms.map(t => [t, false]);
       if (mc.partial) rep('embedded_ct_subset_warning', { codelist: cl, note: 'Full codelist requested but demo embeds only referenced terms', masterTerms: mc.n });
       rep('full_codelists_included', { codelist: cl, terms: mc.n, usedBy: d.unconstrained });
     } else {
       rule = 'deferred - to be populated (lab/sponsor-specific)';
-      rep('codelists_deferred_to_be_populated', { codelist: cl, masterTerms: mc.n, usedBy: d.unconstrained, reason: 'Extensible codelist referenced only by domain-shell Record Qualifier variables' });
+      rep('codelists_deferred_to_be_populated', { codelist: cl, masterTerms: mc.n, usedBy: d.unconstrained, reason: 'Extensible codelist used only by shell Record Qualifiers or optional events/interventions variables (e.g. CMDOSU, CMROUTE) - values are study-specific' });
     }
     codelists.push({ internalId: null, id: cl, name: cl !== parent ? `${mc.name} (${cl})` : mc.name, nciCode: mc.nci, dataType: mc.type, extensible: mc.ext,
       customAttribute: prov({ sourceSpecId: D.ct.specId, sourceInternalId: mc.id, parentCodelist: parent, subsetRule: rule, usedBy: d.by }) });

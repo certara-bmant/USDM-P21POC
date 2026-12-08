@@ -102,7 +102,7 @@ USDM_P21/
 
 **SDTM define**
 1. Domains = domains of the selected SDTM specializations + TA/TE/TV/TI/TS.
-2. Variables = all *Required/Expected* variables of each domain (domain shell) ∪ specialization variables (`mandatory_variable = Y` by default).
+2. Variables = all *Required/Expected* variables of each domain (domain shell) ∪ specialization variables. The `mandatory_variable = Y` filter (default) applies only to specializations that drive value level (a where clause, e.g. VS/LB/EG); events/interventions specializations without one (CMFREE, AE, MH, SU, EC) contribute all their variables, e.g. CMSTDTC.
 3. A codelist that only some specializations attach to a variable, and that the standard doesn't assign to it (e.g. `NORMABNM` on `EGORRES`, only for `EGTESTCD = INTP`), is carried at **value level only** – the variable itself gets no codelist (VLM on).
 4. VLM rows for `vlm_target = Y` variables; where-clause from `EQ` comparators with assigned values (e.g. `LBTESTCD EQ "HGB" AND LBSPEC EQ "BLOOD"`).
 5. Codelist cut, per codelist:
@@ -113,7 +113,7 @@ USDM_P21/
 | A selected specialization references the codelist with no constraint | Full codelist |
 | Non-extensible (closed) codelist | Full codelist |
 | Used only by shell variables that are **not** Record Qualifiers (e.g. `LBNRIND`) | Full codelist |
-| Extensible, used only by shell **Record Qualifier** variables (e.g. `MBMETHOD`, `ARMNRS`) | Deferred – empty, flagged *to be populated* |
+| Extensible, used only by shell **Record Qualifier** variables (e.g. `MBMETHOD`, `ARMNRS`) or by optional events/interventions variables without a value list (e.g. `CMDOSU`, `CMROUTE`, `AELOC`) | Deferred – empty, flagged *to be populated*; if other usages constrain the codelist, those terms are kept and the variable is listed as *to be populated* |
 
 **Ordering** – datasets by SDTMIG class (Trial Design, Special Purpose, Interventions, Events, Findings, Findings About, Relationship), then alphabetically. Variables follow the master standard's `order`; variables the P21 export leaves unordered (e.g. `STUDYID`, `--SEQ`, `LBORRES` in SDTMIG 3.4) are placed by *location*: fixed anchors STUDYID/DOMAIN/USUBJID, otherwise next to the same variable's neighbour in other domains of the same class (`LBORRES` after `LBBODSYS` because `VSORRES` follows `VSBODSYS`). Orders are renumbered 1..n per dataset (`customAttribute.sourceOrder` / `orderSource` keep the provenance). VLM rows follow dataset → variable order; codelists are alphabetical and terms keep CT order.
 

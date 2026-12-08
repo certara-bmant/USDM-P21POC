@@ -17,10 +17,10 @@
    "CM"
   ],
   "defineDatasets": 17,
-  "defineVariables": 192,
+  "defineVariables": 271,
   "vlmRows": 274,
-  "codelists": 86,
-  "terms": 520,
+  "codelists": 94,
+  "terms": 548,
   "crfForms": 18,
   "crfQuestions": 643,
   "crfCodelists": 243,
@@ -310,6 +310,14 @@
   {
    "variable": "CM.CMDECOD",
    "dictionary": "WHODD"
+  },
+  {
+   "variable": "CM.CMCLAS",
+   "dictionary": "WHODD"
+  },
+  {
+   "variable": "CM.CMCLASCD",
+   "dictionary": "WHODD"
   }
  ],
  "full_codelists_included": [
@@ -328,6 +336,14 @@
     "VS.VSLOBXFL",
     "EG.EGLOBXFL",
     "LB.LBLOBXFL"
+   ]
+  },
+  {
+   "codelist": "STENRF",
+   "terms": 8,
+   "usedBy": [
+    "MH.MHENRF",
+    "MH.MHENRTPT"
    ]
   },
   {
@@ -358,6 +374,20 @@
    "usedBy": [
     "AE.AEACN"
    ]
+  },
+  {
+   "codelist": "AESEV",
+   "terms": 3,
+   "usedBy": [
+    "AE.AESEV"
+   ]
+  },
+  {
+   "codelist": "OUT",
+   "terms": 6,
+   "usedBy": [
+    "AE.AEOUT"
+   ]
   }
  ],
  "codelist_not_in_terminology": [
@@ -365,6 +395,12 @@
    "codelist": "RACE",
    "usedBy": [
     "DM.RACE"
+   ]
+  },
+  {
+   "codelist": "ETHNIC",
+   "usedBy": [
+    "DM.ETHNIC"
    ]
   }
  ],
@@ -375,7 +411,7 @@
    "usedBy": [
     "DM.ARMNRS"
    ],
-   "reason": "Extensible codelist referenced only by domain-shell Record Qualifier variables not covered by any selected specialization"
+   "reason": "Extensible codelist used only by shell Record Qualifiers or optional events/interventions variables (e.g. CMDOSU, CMROUTE) - values are study-specific"
   },
   {
    "codelist": "METHOD",
@@ -383,16 +419,88 @@
    "usedBy": [
     "MB.MBMETHOD"
    ],
-   "reason": "Extensible codelist referenced only by domain-shell Record Qualifier variables not covered by any selected specialization"
+   "reason": "Extensible codelist used only by shell Record Qualifiers or optional events/interventions variables (e.g. CMDOSU, CMROUTE) - values are study-specific"
+  },
+  {
+   "codelist": "LOC",
+   "masterTerms": 1474,
+   "usedBy": [
+    "EC.ECLOC",
+    "AE.AELOC"
+   ],
+   "reason": "Extensible codelist used only by shell Record Qualifiers or optional events/interventions variables (e.g. CMDOSU, CMROUTE) - values are study-specific"
+  },
+  {
+   "codelist": "LAT",
+   "masterTerms": 7,
+   "usedBy": [
+    "EC.ECLAT"
+   ],
+   "reason": "Extensible codelist used only by shell Record Qualifiers or optional events/interventions variables (e.g. CMDOSU, CMROUTE) - values are study-specific"
+  },
+  {
+   "codelist": "DIR",
+   "masterTerms": 56,
+   "usedBy": [
+    "EC.ECDIR"
+   ],
+   "reason": "Extensible codelist used only by shell Record Qualifiers or optional events/interventions variables (e.g. CMDOSU, CMROUTE) - values are study-specific"
   }
  ],
  "codelist_unconstrained_usage_limited_to_resolved_terms": [
+  {
+   "codelist": "UNIT",
+   "terms": 33,
+   "masterTerms": 950,
+   "unconstrainedVariables": [
+    "EC.ECPSTRGU",
+    "CM.CMDOSU"
+   ],
+   "toBePopulated": [
+    "EC.ECPSTRGU",
+    "CM.CMDOSU"
+   ]
+  },
+  {
+   "codelist": "FREQ",
+   "terms": 3,
+   "masterTerms": 102,
+   "unconstrainedVariables": [
+    "CM.CMDOSFRQ"
+   ],
+   "toBePopulated": [
+    "CM.CMDOSFRQ"
+   ]
+  },
   {
    "codelist": "VSRESU",
    "terms": 12,
    "masterTerms": 29,
    "unconstrainedVariables": [
     "VS.VSSTRESU"
+   ],
+   "toBePopulated": []
+  },
+  {
+   "codelist": "FRM",
+   "terms": 1,
+   "masterTerms": 196,
+   "unconstrainedVariables": [
+    "CM.CMDOSFRM"
+   ],
+   "toBePopulated": [
+    "CM.CMDOSFRM"
+   ]
+  },
+  {
+   "codelist": "ROUTE",
+   "terms": 1,
+   "masterTerms": 143,
+   "unconstrainedVariables": [
+    "CM.CMROUTE"
+   ],
+   "toBePopulated": [
+    "CM.CMROUTE"
    ]
   }
  ],

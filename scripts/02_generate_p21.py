@@ -205,9 +205,11 @@ def where_of(spec):
 
 # codelist demand: codelist id -> {'terms': ordered set, 'full': bool, 'by': [...]}
 demand = collections.OrderedDict()
-def want(cl, values, by, full=False, spec_full=False):
-    """full=True: usage with no value constraint. spec_full=True: a selected specialization itself references the whole codelist."""
-    d = demand.setdefault(cl, {'terms': [], 'full': False, 'unconstrained': [], 'by': []})
+def want(cl, values, by, full=False, spec_full=False, deferred=False):
+    """full=True: usage with no value constraint. spec_full=True: a selected specialization itself references the whole codelist.
+    deferred=True: open, optional usage from an events/interventions specialization (e.g. CMDOSU, CMROUTE) - values are study-specific."""
+    d = demand.setdefault(cl, {'terms': [], 'full': False, 'unconstrained': [], 'deferred': [], 'by': []})
+    if deferred: d['deferred'].append(by)
     d['full'] = d['full'] or spec_full
     for v in values:
         if v and v not in d['terms']: d['terms'].append(v)
@@ -238,7 +240,9 @@ for dom in all_domains:
     rows_by_var = collections.defaultdict(list)
     for s in dom_specs:
         for r in sdtm_items[s]:
-            if r['mandatory_variable'] == 'Y' or not MANDATORY_ONLY: rows_by_var[r['sdtm_variable']].append((s, r))
+            # the mandatory filter only applies to specializations that drive value level (where clause); events / interventions
+            # specializations (CMFREE, AE, MH, EC ...) contribute all their variables - their 'N' rows are optional collection, e.g. CMSTDTC
+            if r['mandatory_variable'] == 'Y' or not MANDATORY_ONLY or not where_of(s): rows_by_var[r['sdtm_variable']].append((s, r))
     shell = [v for v, mv in m_var[dom].items() if mv['core'] in ('Required', 'Expected')]
     in_scope = list(dict.fromkeys(shell + list(rows_by_var)))
     for vn in in_scope:
@@ -253,28 +257,31 @@ for dom in all_domains:
                                     specializations=sorted({s for s, _ in rs}))
         # codelist cut ---------------------------------------------------------
         groups = collections.OrderedDict()  # codelist -> [values], unconstrained flag (a variable may use different codelists per specialization)
-        for _, r in rs:
+        for _s, r in rs:
             if not r['codelist_submission_value']: continue
-            g = groups.setdefault(r['codelist_submission_value'], [[], False])
+            g = groups.setdefault(r['codelist_submission_value'], [[], False, False])
             if r['assigned_value']: g[0].append(r['assigned_value'])
             elif r['value_list']: g[0].extend(r['value_list'].split(';'))
+            elif r['mandatory_variable'] == 'N' and not where_of(_s) and (m_cl.get(r['codelist_submission_value']) or {}).get('extensible') == 'Yes':
+                g[2] = True   # optional, open codelist on an events/interventions specialization -> treat like --METHOD (deferred)
             else: g[1] = True
-        if not groups and mv['codelist']:
-            groups[mv['codelist']] = [[], True]
+        if not groups and mv['codelist']:   # specialization rows carry no codelist -> the standard's codelist applies
+            opt_open = bool(rs) and all(r['mandatory_variable'] == 'N' and not where_of(s_) for s_, r in rs) and (m_cl.get(mv['codelist']) or {}).get('extensible') == 'Yes'
+            groups[mv['codelist']] = [[], not opt_open, opt_open]
         sfx = vn[len(dom):] if vn.startswith(dom) else vn
         # a codelist that only some specializations attach (e.g. NORMABNM for EGINTP on EGORRES) and that the standard does not
         # assign to the variable belongs at value level only - when VLM is on and every such row is a VLM target with a where clause
         vlm_only = bool(VLM_ON and groups and mv['codelist'] not in groups
                         and (len(groups) > 1 or any(not r['codelist_submission_value'] for _, r in rs))
                         and all(r['vlm_target'] == 'Y' and where_of(s_) for s_, r in rs if r['codelist_submission_value']))
-        for cl, (vals, unconstrained) in ([] if vlm_only else groups.items()):
+        for cl, (vals, unconstrained, deferred) in ([] if vlm_only else groups.items()):
             if dom in ('EC', 'EX') and sfx in usdm_assigned:   # protocol-assigned from USDM administrations
-                vals, unconstrained = sorted(usdm_assigned[sfx]), False
+                vals, unconstrained, deferred = sorted(usdm_assigned[sfx]), False, False
             if dom in TDM:  # trial design codelists cut to values actually generated from USDM
                 vals = sorted({str(row[vn]) for row in trial_design[dom] if row.get(vn) not in (None, '')}); unconstrained = not vals
             if cl in DICTIONARIES or (mv['codelist'] == cl and cl not in m_cl and cl[:1].isupper() and cl not in hdr_cl_ids):
                 report['external_dictionaries'].append({'variable': f'{dom}.{vn}', 'dictionary': cl}); continue
-            want(cl, vals, f'{dom}.{vn}', full=unconstrained, spec_full=unconstrained and bool(rs) and dom not in TDM)
+            want(cl, vals, f'{dom}.{vn}', full=unconstrained or deferred, spec_full=unconstrained and bool(rs) and dom not in TDM, deferred=deferred and not vals)
         v['codelist'] = None if vlm_only else (mv['codelist'] if mv['codelist'] in groups else (next(iter(groups)) if len(groups) == 1 else None)) if groups else None
         if vlm_only: v['customAttribute']['note'] = f'codelist {", ".join(groups)} applies to specific tests only - carried at value level'
         elif len(groups) > 1: v['customAttribute']['note'] = f'codelists differ by specialization ({", ".join(groups)}); carried at value level'
@@ -312,7 +319,8 @@ for cl, d in demand.items():
     if d['terms'] and not d['full']:
         rule = 'assigned/value list'
         if d['unconstrained'] and cl == parent:
-            report['codelist_unconstrained_usage_limited_to_resolved_terms'].append({'codelist': cl, 'terms': len(d['terms']), 'masterTerms': len(m_terms[cl]), 'unconstrainedVariables': d['unconstrained']})
+            report['codelist_unconstrained_usage_limited_to_resolved_terms'].append({'codelist': cl, 'terms': len(d['terms']), 'masterTerms': len(m_terms[cl]), 'unconstrainedVariables': d['unconstrained'],
+                                                                                     'toBePopulated': d['deferred']})
         chosen = []
         for val in d['terms']:
             t = m_term.get((parent, val))
@@ -322,7 +330,7 @@ for cl, d in demand.items():
                 report['sponsor_extended_terms'].append({'codelist': cl, 'term': val})
             else:
                 report['term_not_in_nonextensible_codelist'].append({'codelist': cl, 'term': val})
-    elif d['full'] or mc['extensible'] == 'No' or not all(shell_role(u) == 'Record Qualifier' for u in d['unconstrained']):
+    elif d['full'] or mc['extensible'] == 'No' or not all(u in d['deferred'] or shell_role(u) == 'Record Qualifier' for u in d['unconstrained']):
         # rule 3: full codelist when
         #  - a selected specialization itself references the codelist with no value constraint, or
         #  - the codelist is closed (non-extensible) so the full list is the only valid subset (e.g. Y, ACN), or
@@ -335,7 +343,7 @@ for cl, d in demand.items():
         # only domain-shell (Required/Expected) variables use it and nothing constrains it -> keep the reference, no terms
         rule = 'deferred - to be populated (lab/sponsor-specific)'; chosen = []
         report['codelists_deferred_to_be_populated'].append({'codelist': cl, 'masterTerms': len(m_terms[parent]), 'usedBy': d['unconstrained'],
-                                                             'reason': 'Extensible codelist referenced only by domain-shell Record Qualifier variables not covered by any selected specialization'})
+                                                             'reason': 'Extensible codelist used only by shell Record Qualifiers or optional events/interventions variables (e.g. CMDOSU, CMROUTE) - values are study-specific'})
     c = copy.deepcopy(mc); c['internalId'] = None; c['id'] = cl
     if cl != parent: c['name'] = f"{mc['name']} ({cl})"
     c['customAttribute'] = prov(sourceSpecId=CT_ID, sourceInternalId=mc['internalId'], parentCodelist=parent, subsetRule=rule, usedBy=d['by'])
